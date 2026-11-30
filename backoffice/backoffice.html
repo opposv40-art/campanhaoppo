@@ -290,7 +290,8 @@ th.active-sort::after {
     <!-- Versão tabs -->
     <div class="tabs-container">
       <div class="tabs" id="versionTabs">
-        <button class="tab active" data-version="4" id="tabV4" role="tab" aria-selected="true">OPPO Campanha X10 Pro (<span id="countV4">0</span>)</button>
+        <button class="tab active" data-version="5" id="tabV5" role="tab" aria-selected="true">OPPO Campanha X10 Pro Natal (<span id="countV5">0</span>)</button>
+        <button class="tab" data-version="4" id="tabV4" role="tab" aria-selected="false">OPPO Campanha X10 Pro (<span id="countV4">0</span>)</button>
         <button class="tab" data-version="3" id="tabV3" role="tab" aria-selected="false">OPPO Campanha X9 Ultra (<span id="countV3">0</span>)</button>
         <button class="tab" data-version="2" id="tabV2" role="tab" aria-selected="false">OPPO Campanha Reno15 Pro (<span id="countV2">0</span>)</button>
         <button class="tab" data-version="1" id="tabV1" role="tab" aria-selected="false">OPPO Campanha X9 Pro (<span id="countV1">0</span>)</button>
@@ -381,6 +382,32 @@ async function fetchComAuth(url, options = {}) {
 
 let submissõesGlobais = [];
 
+async function complementarSubmissoesDaVersao(version) {
+  try {
+    const response = await fetchComAuth(`${API_BASE_URL}/api/externos/campanhaoppo/list?version=${version}`);
+    if (!response.ok) throw new Error(`Erro ao obter submissões da versão ${version} (${response.status})`);
+
+    const data = await response.json();
+    const submissõesDaVersao = Array.isArray(data.submissoes)
+      ? data.submissoes.filter(sub => Number(sub.version) === version)
+      : [];
+    const chaveSubmissao = sub => sub.id !== undefined && sub.id !== null
+      ? `id:${String(sub.id)}`
+      : `sem-id:${JSON.stringify(sub)}`;
+    const chavesExistentes = new Set(submissõesGlobais.map(chaveSubmissao));
+
+    submissõesDaVersao.forEach(sub => {
+      const chave = chaveSubmissao(sub);
+      if (!chavesExistentes.has(chave)) {
+        submissõesGlobais.push(sub);
+        chavesExistentes.add(chave);
+      }
+    });
+  } catch (err) {
+    console.warn(`Não foi possível carregar submissões da versão ${version}:`, err);
+  }
+}
+
 // 🔹 Carregar submissões
 async function carregarSubmissoes() {
   try {
@@ -390,30 +417,9 @@ async function carregarSubmissoes() {
     const data = await response.json();
     submissõesGlobais = Array.isArray(data.submissoes) ? data.submissoes : [];
 
-    // Consultar também a versão 4 diretamente e complementar a listagem geral.
-    try {
-      const responseV4 = await fetchComAuth(`${API_BASE_URL}/api/externos/campanhaoppo/list?version=4`);
-      if (!responseV4.ok) throw new Error(`Erro ao obter submissões da versão 4 (${responseV4.status})`);
-
-      const dataV4 = await responseV4.json();
-      const submissõesV4 = Array.isArray(dataV4.submissoes)
-        ? dataV4.submissoes.filter(sub => Number(sub.version) === 4)
-        : [];
-      const idsExistentes = new Set(
-        submissõesGlobais
-          .filter(sub => sub.id !== undefined && sub.id !== null)
-          .map(sub => String(sub.id))
-      );
-
-      submissõesV4.forEach(sub => {
-        if (sub.id === undefined || sub.id === null || !idsExistentes.has(String(sub.id))) {
-          submissõesGlobais.push(sub);
-          if (sub.id !== undefined && sub.id !== null) idsExistentes.add(String(sub.id));
-        }
-      });
-    } catch (errV4) {
-      console.warn("Não foi possível carregar submissões da versão 4:", errV4);
-    }
+    // Complementar a listagem geral com as versões consultadas diretamente.
+    await complementarSubmissoesDaVersao(4);
+    await complementarSubmissoesDaVersao(5);
 
     // Update counts and render according to active tab and filters
     updateVersionCounts();
@@ -432,9 +438,9 @@ function renderTabela(lista) {
   const tbody = document.querySelector("#tabelaSubmissoes tbody");
   tbody.innerHTML = "";
 
-  // Apply version tab filter (default to version 4 if none selected)
+  // Apply version tab filter (default to version 5 if none selected)
   const activeTab = document.querySelector('.tab.active');
-  const selectedVersion = activeTab ? activeTab.dataset.version : '4';
+  const selectedVersion = activeTab ? activeTab.dataset.version : '5';
   const listaFiltradaPorVersao = lista.filter(s => {
     // some backend items may have version as number or string
     if (selectedVersion === 'all') return true;
@@ -771,14 +777,17 @@ let submissaoAtualId = null;
 
 // Update version tab counts
 function updateVersionCounts(){
+  const v5 = submissõesGlobais.filter(s => s.version == 5).length;
   const v4 = submissõesGlobais.filter(s => s.version == 4).length;
   const v3 = submissõesGlobais.filter(s => s.version == 3).length;
   const v1 = submissõesGlobais.filter(s => s.version == 1).length;
   const v2 = submissõesGlobais.filter(s => s.version == 2).length;
+  const el5 = document.getElementById('countV5');
   const el4 = document.getElementById('countV4');
   const el3 = document.getElementById('countV3');
   const el1 = document.getElementById('countV1');
   const el2 = document.getElementById('countV2');
+  if(el5) el5.textContent = v5;
   if(el4) el4.textContent = v4;
   if(el3) el3.textContent = v3;
   if(el1) el1.textContent = v1;
@@ -795,6 +804,14 @@ document.addEventListener('click', function(ev){
   tab.setAttribute('aria-selected','true');
   // re-run filters/render
   filtrarSubmissoes();
+
+  if (tab.dataset.version === '5') {
+    complementarSubmissoesDaVersao(5).then(() => {
+      updateVersionCounts();
+      filtrarSubmissoes();
+      document.getElementById("numSubmissoes").textContent = submissõesGlobais.length;
+    });
+  }
 });
 
 // 🔹 Abre o modal de edição
@@ -864,3 +881,5 @@ window.onload = carregarSubmissoes;
 </body>
 
 </html>
+
+
